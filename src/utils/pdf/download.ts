@@ -1,4 +1,3 @@
-import runnerUrl from "./runner.ts?url";
 import { buildBaseHtmlDocument } from "../fileHelpers";
 
 export function downloadAsPDF(
@@ -34,7 +33,11 @@ export function downloadAsPDF(
       // Open a dedicated PDF runner page in a new tab/window synchronously
       const features =
         "width=800,height=600,left=0,top=0,scrollbars=no,resizable=no,toolbar=0,location=0,menubar=0,status=0";
-      const pdfWindow = window.open("", "_blank", features);
+      const pdfWindow = window.open(
+        `${import.meta.env.BASE_URL}pdf.html`,
+        "_blank",
+        features,
+      );
 
       if (!pdfWindow) {
         console.error("Could not open PDF window");
@@ -48,16 +51,6 @@ export function downloadAsPDF(
         settled = true;
         resolve(ok);
       };
-
-      // Bootstrap the runner in the new window by injecting minimal HTML that imports the runner module
-      try {
-        const bootstrapHtml = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8" /><title>MDZen PDF</title></head><body><script type="module" src="${runnerUrl}"></script></body></html>`;
-        pdfWindow.document.open();
-        pdfWindow.document.write(bootstrapHtml);
-        pdfWindow.document.close();
-      } catch (e) {
-        console.error("Failed to bootstrap PDF runner:", e);
-      }
 
       // Safety timeout in case nothing comes back
       const globalTimeout = window.setTimeout(() => {
@@ -84,9 +77,6 @@ export function downloadAsPDF(
       }, 10000);
 
       // Listen for completion and ready messages
-      let runnerReady = false;
-      // Guard against posting the payload more than once. All three trigger
-      // paths (mdzen-pdf-ready, 200 ms fallback, onload) share this flag.
       let payloadSent = false;
 
       const onMessage = (event: MessageEvent) => {
@@ -98,36 +88,20 @@ export function downloadAsPDF(
         const data = (event && event.data) || {};
         if (!data) return;
         if (data.type === "mdzen-pdf-ready") {
-          runnerReady = true;
           // Once ready, send the payload
           postPayload();
           return;
         }
         if (data.type === "mdzen-pdf-done") {
           window.removeEventListener("message", onMessage);
-          try {
-            window.clearTimeout(globalTimeout);
-          } catch {
-            // ignore
-          }
-          try {
-            pdfWindow.close();
-          } catch {
-            // ignore
-          }
+          window.clearTimeout(globalTimeout);
           settle(!!data.success);
         }
       };
       window.addEventListener("message", onMessage);
 
-      // Post the payload to the new window when it's ready.
-      // The guard ensures only the first caller (ready signal, 200 ms fallback,
-      // or onload) actually sends — the others are no-ops.
       const postPayload = () => {
         if (payloadSent) return;
-        // Also bail if the request has already timed out or otherwise settled —
-        // e.g. pdfWindow.onload can fire within the 500 ms close delay after
-        // the global timeout has already run.
         if (settled) return;
         payloadSent = true;
 
@@ -164,7 +138,7 @@ export function downloadAsPDF(
               if (/^\s*<!DOCTYPE/i.test(resolvedHtmlContent)) {
                 // Caller passed a full document. Strip any CSP meta tag before
                 // forwarding — a CSP in the runner document would block the
-                // dynamic import("html2pdf.js") that the runner needs.
+                // runner's dynamic import of html2pdf.
                 // Use DOMParser so attribute order doesn't matter (e.g. both
                 // <meta http-equiv="CSP" content="..."> and
                 // <meta content="..." http-equiv="CSP"> are handled correctly).
@@ -198,7 +172,7 @@ export function downloadAsPDF(
                   title: "MDZen - PDF",
                   styles: pdfStyles,
                   // No CSP in the PDF runner document — the runner uses
-                  // document.write() then dynamic import("html2pdf.js"),
+                  // document.write() then dynamically imports html2pdf,
                   // which would be blocked by default-src 'none'.
                   includeCsp: false,
                 });
@@ -223,13 +197,6 @@ export function downloadAsPDF(
             settle(false);
           });
       };
-
-      // If runner doesn't signal ready soon, attempt to send after a short delay
-      setTimeout(() => {
-        if (!runnerReady) postPayload();
-      }, 200);
-      // Also attempt after the window's onload
-      pdfWindow.onload = () => postPayload();
     } catch (error) {
       console.error("PDF generation error:", error);
       resolve(false);

@@ -15,6 +15,7 @@ export default defineConfig({
   },
   build: {
     rolldownOptions: {
+      input: ["index.html", "pdf.html"],
       output: {
         manualChunks: (id) => {
           // Split vendor libraries
@@ -44,7 +45,8 @@ export default defineConfig({
             return "components";
           }
 
-          // Split utilities
+          // Keep the popup entry out of the editor's shared utilities.
+          if (id.endsWith("/src/utils/pdf/runner.ts")) return;
           if (id.includes("/src/utils/") || id.includes("/src/lib/")) {
             return "utils";
           }
