@@ -1,10 +1,3 @@
-// Dynamic import of html2pdf.js to reduce initial bundle size
-type Html2PdfChain = {
-  set: (opts: Record<string, unknown>) => Html2PdfChain;
-  from: (el: HTMLElement) => { save: () => Promise<void> };
-};
-type Html2PdfFn = () => Html2PdfChain;
-
 // Types
 type PdfGenerateMessage = {
   type: "mdzen-generate-pdf";
@@ -129,14 +122,9 @@ window.addEventListener("message", async (event: MessageEvent) => {
       filename,
     };
 
-    // Load html2pdf only when needed
-    const { default: html2pdf } = (await import("html2pdf.js")) as unknown as {
-      default: Html2PdfFn;
-    };
-    await html2pdf()
-      .set(merged)
-      .from(document.body as HTMLElement)
-      .save();
+    // The package's default bundle embeds older versions of its dependencies.
+    const { default: html2pdf } = await import("html2pdf.js/src/index.js");
+    await html2pdf().set(merged).from(document.body).save();
 
     // Notify opener of success
     postToOpener({ type: "mdzen-pdf-done", success: true });
@@ -153,7 +141,7 @@ window.addEventListener("message", async (event: MessageEvent) => {
       error: String(err),
     });
   } finally {
-    // Close this window shortly after
+    // Give the browser time to start the download before closing the popup.
     setTimeout(safeClose, 300);
   }
 });
